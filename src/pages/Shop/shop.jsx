@@ -27,6 +27,16 @@ const SHOP_SKELETON_KEYS = [
   "shop-skeleton-6",
 ];
 
+function extractProductsList(payload) {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload.products)) return payload.products;
+  if (Array.isArray(payload.data?.products)) return payload.data.products;
+  if (Array.isArray(payload.data?.data)) return payload.data.data;
+  if (Array.isArray(payload.data)) return payload.data;
+  return [];
+}
+
 export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -73,26 +83,27 @@ export default function Shop() {
     [setSearchParams],
   );
 
-  useEffect(() => {
+   useEffect(() => {
+    const trimmed = searchInput.trim();
     const t = setTimeout(() => {
-      if (searchInput.trim() !== urlSearch) {
-        updateParam("search", searchInput.trim());
+      if (trimmed !== urlSearch) {
+        updateParam("search", trimmed);
       }
-    }, 400);
+    }, 150);
     return () => clearTimeout(t);
   }, [searchInput, urlSearch, updateParam]);
 
   useEffect(() => {
     const t = setTimeout(() => {
       if (minInput !== minPrice) updateParam("minPrice", minInput);
-    }, 450);
+    }, 400);
     return () => clearTimeout(t);
   }, [minInput, minPrice, updateParam]);
 
   useEffect(() => {
     const t = setTimeout(() => {
       if (maxInput !== maxPrice) updateParam("maxPrice", maxInput);
-    }, 450);
+    }, 400);
     return () => clearTimeout(t);
   }, [maxInput, maxPrice, updateParam]);
 
@@ -108,20 +119,26 @@ export default function Shop() {
     return p;
   }, [page, urlSearch, category, minPrice, maxPrice, backendSort]);
 
-  const isSearching = Boolean(urlSearch);
+  const activeKeyword = searchInput.trim() || urlSearch.trim();
+  const isSearching = Boolean(activeKeyword);
 
-  const allProductsQuery = useGetAllProductsQuery(queryParams, {
-    skip: isSearching,
-  });
+  const allProductsQuery = useGetAllProductsQuery(
+    { ...queryParams, search: undefined },
+    { skip: false },
+  );
 
   const searchProductsQuery = useSearchProductsQuery(
-    { ...queryParams, q: urlSearch, keyword: urlSearch },
+    {
+      ...queryParams,
+      search: activeKeyword,
+      q: activeKeyword,
+      keyword: activeKeyword,
+    },
     { skip: !isSearching },
   );
 
-  const { data, isLoading, isFetching, isError, refetch } = isSearching
-    ? searchProductsQuery
-    : allProductsQuery;
+  const activeQuery = isSearching ? searchProductsQuery : allProductsQuery;
+  const { data, isLoading, isFetching, isError, refetch } = activeQuery;
 
   const { data: wishlistData } =
     wishlistApiSlice.endpoints.getMyWishlist.useQuery();
@@ -147,7 +164,40 @@ export default function Shop() {
     );
   }, [wishlistData]);
 
-  const rawProducts = data?.products ?? data?.data?.products ?? [];
+  const rawProducts = useMemo(() => {
+    const searchList = extractProductsList(searchProductsQuery.data);
+    const allList = extractProductsList(allProductsQuery.data);
+
+    if (!isSearching) return allList;
+
+    const term = activeKeyword.toLowerCase();
+    const matchesTerm = (item) => {
+      const name = String(item?.name ?? item?.title ?? "").toLowerCase();
+      const brand = String(item?.brand ?? "").toLowerCase();
+      const desc = String(item?.description ?? "").toLowerCase();
+      const cat = String(
+        typeof item?.category === "string"
+          ? item.category
+          : (item?.category?.name ?? ""),
+      ).toLowerCase();
+      return (
+        name.includes(term) ||
+        brand.includes(term) ||
+        desc.includes(term) ||
+        cat.includes(term)
+      );
+    };
+
+    const filteredSearch = searchList.filter(matchesTerm);
+    if (filteredSearch.length > 0) return filteredSearch;
+
+     return allList.filter(matchesTerm);
+  }, [
+    isSearching,
+    activeKeyword,
+    searchProductsQuery.data,
+    allProductsQuery.data,
+  ]);
 
   const products = useMemo(() => {
     if (sort !== "newest") return rawProducts;
@@ -159,11 +209,12 @@ export default function Shop() {
   }, [rawProducts, sort]);
 
   const totalPages = data?.totalPages ?? data?.data?.totalPages ?? 1;
-  const totalProducts =
-    data?.totalProducts ?? data?.data?.totalProducts ?? products.length;
+  const totalProducts = isSearching
+    ? products.length
+    : (data?.totalProducts ?? data?.data?.totalProducts ?? products.length);
 
   const hasActiveFilters = Boolean(
-    urlSearch || category || minPrice || maxPrice || sort,
+    activeKeyword || category || minPrice || maxPrice || sort,
   );
 
   const handleClearFilters = () => {
@@ -171,6 +222,13 @@ export default function Shop() {
     setMinInput("");
     setMaxInput("");
     setSearchParams({}, { replace: true });
+  };
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      updateParam("search", searchInput.trim());
+    }
   };
 
   return (
@@ -186,13 +244,17 @@ export default function Shop() {
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
             placeholder="Search products by name, brand, or keyword..."
             className="w-full rounded-xl border border-slate-200/80 bg-white/80 py-2.5 pl-10 pr-9 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-400"
           />
           {searchInput && (
             <button
               type="button"
-              onClick={() => setSearchInput("")}
+              onClick={() => {
+                setSearchInput("");
+                updateParam("search", "");
+              }}
               aria-label="Clear search"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
             >
