@@ -17,7 +17,7 @@ import { wishlistApiSlice } from "../../redux/features/wishlists/wishlistApiSlic
 import FilterSidebar from "./FilterSidebar";
 import ProductCard from "./ProductCard";
 
-const ITEMS_PER_PAGE = 9;
+const ITEMS_PER_PAGE = 6;
 const SHOP_SKELETON_KEYS = [
   "shop-skeleton-1",
   "shop-skeleton-2",
@@ -37,23 +37,14 @@ function extractProductsList(payload) {
   return [];
 }
 
-function matchesSearchTerm(item, rawTerm) {
+function matchesTitleOrBrand(item, rawTerm) {
   const term = rawTerm.trim().toLowerCase();
   if (!term) return true;
 
-  const fields = [
-    item?.name,
-    item?.title,
-    item?.brand,
-    item?.description,
-    typeof item?.category === "string" ? item.category : item?.category?.name,
-  ];
+  const titleOrName = String(item?.title ?? item?.name ?? "").toLowerCase();
+  const brand = String(item?.brand ?? "").toLowerCase();
 
-  return fields.some((field) =>
-    String(field ?? "")
-      .toLowerCase()
-      .includes(term),
-  );
+  return titleOrName.includes(term) || brand.includes(term);
 }
 
 export default function Shop() {
@@ -65,7 +56,7 @@ export default function Shop() {
   const minPrice = searchParams.get("minPrice") ?? "";
   const maxPrice = searchParams.get("maxPrice") ?? "";
   const sort = searchParams.get("sort") ?? "";
-  const page = Number(searchParams.get("page") ?? 1);
+  const page = Math.max(1, Number(searchParams.get("page") ?? 1));
 
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [minInput, setMinInput] = useState(minPrice);
@@ -181,7 +172,7 @@ export default function Shop() {
     );
   }, [wishlistData]);
 
-  const rawProducts = useMemo(() => {
+  const filteredProducts = useMemo(() => {
     if (!isSearching) {
       return extractProductsList(allProductsQuery.data);
     }
@@ -190,14 +181,12 @@ export default function Shop() {
     const allList = extractProductsList(allProductsQuery.data);
 
     const seen = new Set();
-    const combined = [...searchList, ...allList].filter((item) => {
+    return [...searchList, ...allList].filter((item) => {
       const id = item?._id ?? item?.id ?? JSON.stringify(item);
       if (seen.has(id)) return false;
       seen.add(id);
-      return matchesSearchTerm(item, activeKeyword);
+      return matchesTitleOrBrand(item, activeKeyword);
     });
-
-    return combined;
   }, [
     isSearching,
     activeKeyword,
@@ -205,28 +194,35 @@ export default function Shop() {
     allProductsQuery.data,
   ]);
 
-  const products = useMemo(() => {
-    if (sort !== "newest") return rawProducts;
-    return [...rawProducts].sort((a, b) => {
+  const sortedProducts = useMemo(() => {
+    if (sort !== "newest") return filteredProducts;
+    return [...filteredProducts].sort((a, b) => {
       const timeA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
       const timeB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
       return timeB - timeA;
     });
-  }, [rawProducts, sort]);
-
-  const totalPages = isSearching
-    ? Math.max(1, Math.ceil(products.length / ITEMS_PER_PAGE))
-    : (data?.totalPages ?? data?.data?.totalPages ?? 1);
+  }, [filteredProducts, sort]);
 
   const totalProducts = isSearching
-    ? products.length
-    : (data?.totalProducts ?? data?.data?.totalProducts ?? products.length);
+    ? sortedProducts.length
+    : (data?.totalProducts ?? data?.data?.totalProducts ?? sortedProducts.length);
+
+  const totalPages = isSearching
+    ? Math.max(1, Math.ceil(sortedProducts.length / ITEMS_PER_PAGE))
+    : Math.max(
+        1,
+        data?.totalPages ??
+          data?.data?.totalPages ??
+          Math.ceil(totalProducts / ITEMS_PER_PAGE),
+      );
 
   const visibleProducts = useMemo(() => {
-    if (!isSearching) return products;
+    if (!isSearching) {
+      return sortedProducts.slice(0, ITEMS_PER_PAGE);
+    }
     const start = (page - 1) * ITEMS_PER_PAGE;
-    return products.slice(start, start + ITEMS_PER_PAGE);
-  }, [isSearching, products, page]);
+    return sortedProducts.slice(start, start + ITEMS_PER_PAGE);
+  }, [isSearching, sortedProducts, page]);
 
   const hasActiveFilters = Boolean(
     activeKeyword || category || minPrice || maxPrice || sort,
@@ -248,7 +244,6 @@ export default function Shop() {
 
   return (
     <div className="space-y-6">
-      {/* Top Search & Header Bar */}
       <div className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white/65 p-4 shadow-sm backdrop-blur-xl dark:border-white/10 dark:bg-black/45 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
           <Search
@@ -260,7 +255,7 @@ export default function Shop() {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder="Search products by name, brand, or keyword..."
+            placeholder="Search products by title, name, or brand..."
             className="w-full rounded-xl border border-slate-200/80 bg-white/80 py-2.5 pl-10 pr-9 text-sm text-slate-800 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-400"
           />
           {searchInput && (
