@@ -224,7 +224,9 @@ export default function Shop() {
 
   const totalProducts = isSearching
     ? sortedProducts.length
-    : (data?.totalProducts ?? data?.data?.totalProducts ?? sortedProducts.length);
+    : (data?.totalProducts ??
+      data?.data?.totalProducts ??
+      sortedProducts.length);
 
   const totalPages = isSearching
     ? Math.max(1, Math.ceil(sortedProducts.length / ITEMS_PER_PAGE))
