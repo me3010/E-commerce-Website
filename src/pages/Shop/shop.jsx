@@ -83,7 +83,7 @@ export default function Shop() {
     [setSearchParams],
   );
 
-   useEffect(() => {
+  useEffect(() => {
     const trimmed = searchInput.trim();
     const t = setTimeout(() => {
       if (trimmed !== urlSearch) {
@@ -191,7 +191,7 @@ export default function Shop() {
     const filteredSearch = searchList.filter(matchesTerm);
     if (filteredSearch.length > 0) return filteredSearch;
 
-     return allList.filter(matchesTerm);
+    return allList.filter(matchesTerm);
   }, [
     isSearching,
     activeKeyword,
